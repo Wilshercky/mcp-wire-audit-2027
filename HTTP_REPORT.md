@@ -46,7 +46,7 @@ Key Cat H1 observations:
 - Only `py-2.4.1` and `ts-2.6.0-express` rejected every spoofed `Host`, evil `Origin`, `Origin: null`, prefix-bypass, and colon-suffix probe while passing all three positive baseline controls.
 - `Origin: https://evil.example` was tested across `initialize`, post-init `tools/call`, and `GET /mcp` SSE, while `Origin: null`, prefix bypasses, and `Origin: http://127.0.0.1:evil.example` were probed on `initialize`.
 - `ts-1.32.3-express` (`createMcpExpressApp()`) validates `Host` (`403`) but performs no `Origin` validation, accepting `Origin: https://evil.example` across `initialize`, post-init `tools/call`, and `GET /mcp` SSE, plus `Origin: null`, prefix bypasses, and colon-suffix `Origin` on `initialize` (`200 OK`). `@modelcontextprotocol/express@2.0.0+` (tested at `2.0.3` in `ts-2.6.0-express`) closes this gap by auto-mounting `localhostOriginValidation()`.
-- Bare TS transports apply no `Host` or `Origin` validation by default: `@modelcontextprotocol/sdk@1.32.3` bare transports use `enableDnsRebindingProtection` with `allowedHosts` and `allowedOrigins` (`localhostHostValidation()` in v1 is Express middleware only, and v1 ships no `localhostOriginValidation()`), whereas `@modelcontextprotocol/server@2.6.0` (and `@modelcontextprotocol/node`) provides `localhostHostValidation()` and `localhostOriginValidation()` helpers.
+- Bare TS transports apply no `Host` or `Origin` validation by default: `@modelcontextprotocol/sdk@1.32.3` bare transports use `enableDnsRebindingProtection` with `allowedHosts` and `allowedOrigins` (`localhostHostValidation()` in v1 is Express middleware only, and v1 ships no `localhostOriginValidation()`), whereas `@modelcontextprotocol/node@2.1.3` provides `localhostHostValidation()` and `localhostOriginValidation()` helpers.
 - `py-1.30.0` `TransportSecurityMiddleware` uses `startswith(base + ":")` for `:*` wildcard patterns in both `_validate_host` (`mcp/server/transport_security.py:68`) and `_validate_origin` (`mcp/server/transport_security.py:90`), so both `Host: 127.0.0.1:evil.example` and `Origin: http://127.0.0.1:evil.example` passed with `200 OK`. `py-2.4.1` fixes both via `port.isascii() and port.isdigit()` (`421` / `403`).
 
 ## Cat H2: `MCP-Protocol-Version` Header Enforcement
@@ -133,12 +133,12 @@ All 6 official client-to-server Streamable HTTP round-trips (`initialize`, `tool
 
 ## Disclosure Triage
 
-Private security disclosure holds: 0. Every finding is already publicly tracked, fixed on `main` or v2, covered by an existing advisory, or a public protocol-conformance item.
+Private security disclosure holds: 0. Every finding is either already publicly tracked, fixed on `main` or v2, covered by an existing advisory, a public protocol-conformance item, or the low-impact default `X-Powered-By: Express` framework fingerprint header.
 
 Upstream deduplication and tracking status:
 
 1. `modelcontextprotocol/python-sdk#3463` and `#4147` (open) plus merged PR `#3867` on `main` already track the `_validate_host` (`:68`) and `_validate_origin` (`:90`) `startswith` wildcard bug; only a `v1.x` backport remains open.
-2. `modelcontextprotocol/typescript-sdk#3144` (open) plus PR `#3224` (open, `v1.x` only) already track Express malformed JSON HTML stack trace, local paths, and `X-Powered-By` in `createMcpExpressApp()`; v2 `@modelcontextprotocol/express@2.0.3` remains unfixed and can be referenced on `#3144`.
+2. `modelcontextprotocol/typescript-sdk#3144` (open) plus PR `#3224` (open, `v1.x` only) already track Express malformed JSON HTML stack traces and local paths in `createMcpExpressApp()`; v2 `@modelcontextprotocol/express@2.0.3` remains unfixed and can be referenced on `#3144`. Issue `#3144` shows `X-Powered-By: Express` only incidentally inside pasted response output and PR `#3224` does not mention it; no dedicated upstream issue was found for leaving `X-Powered-By: Express` enabled (low-impact framework fingerprint header, not a private disclosure hold).
 3. `modelcontextprotocol/typescript-sdk#2852` (closed) and MCP spec issue `#3370` (open) already cover `createMcpExpressApp()` Origin defaults (`@modelcontextprotocol/express@2.0.0+` adds `localhostOriginValidation()`).
 4. `modelcontextprotocol/typescript-sdk` PRs `#2698` and `#2717` cap JSON-RPC batch sizes, with no dedicated upstream issue yet for rejecting batch arrays on `2025-06-18`+ negotiated sessions.
 5. `GHSA-w48q-cv73-mx4w` already documents bare TS transport Host/Origin defaults, and `modelcontextprotocol/typescript-sdk#1429` already tracks unhandled tool-exception text echo.
