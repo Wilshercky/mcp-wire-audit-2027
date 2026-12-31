@@ -14,7 +14,7 @@ from mcp import types
 from mcp.server.fastmcp import FastMCP
 app = FastMCP("sdk-audit-130")
 @app.tool()
-def echo_opt(msg: str, opt: str | None = None) -> dict: return {"msg": msg, "opt": opt}
+def echo_opt(msg: str, opt: str | None = None) -> dict: return {"msg": msg, "opt": opt, "received_keys": sorted(locals().keys())}
 @app.tool()
 def scalar_out(n: int) -> int: return n * 2
 @app.tool()
@@ -40,7 +40,7 @@ class ConfirmForm(BaseModel):
     note: str | None = None
 def ask_approval(target: str) -> Elicit[ConfirmForm]: return Elicit(f"Approve {target}?", ConfirmForm)
 @app.tool()
-def echo_opt(msg: str, opt: str | None = None) -> dict: return {"msg": msg, "opt": opt}
+def echo_opt(msg: str, opt: str | None = None) -> dict: return {"msg": msg, "opt": opt, "received_keys": sorted(locals().keys())}
 @app.tool()
 def scalar_out(n: int) -> int: return n * 2
 @app.tool()
@@ -58,10 +58,13 @@ def read_doc(name: str) -> str: return f"doc:{name}"
 app.run(transport="stdio")
 '''
 
-K_PROTO = "io.modelcontextprotocol/protocolVersion"
-K_CAPS = "io.modelcontextprotocol/clientCapabilities"
-K_CINFO = "io.modelcontextprotocol/clientInfo"
-K_SINFO = "io.modelcontextprotocol/serverInfo"
+URI_ECHO_130 = "import asyncio\nfrom mcp.server.lowlevel import Server\nfrom mcp.server.stdio import stdio_server\nsrv = Server('uri-echo-130')\n@srv.read_resource()\nasync def read_res(uri): return str(uri)\nasync def main():\n    async with stdio_server() as (r, w): await srv.run(r, w, srv.create_initialization_options())\nasyncio.run(main())\n"
+URI_ECHO_241 = "import asyncio\nfrom mcp import types\nfrom mcp.server.lowlevel import Server\nfrom mcp.server.stdio import stdio_server\nasync def on_read(ctx, params): return types.ReadResourceResult(contents=[types.TextResourceContents(uri=params.uri, text=str(params.uri))])\nsrv = Server('uri-echo-241', on_read_resource=on_read)\nasync def main():\n    async with stdio_server() as (r, w): await srv.run(r, w, srv.create_initialization_options())\nasyncio.run(main())\n"
+K_PROTO, K_CAPS, K_CINFO, K_SINFO = (
+    "io.modelcontextprotocol/protocolVersion", "io.modelcontextprotocol/clientCapabilities",
+    "io.modelcontextprotocol/clientInfo", "io.modelcontextprotocol/serverInfo",
+)
+URI_SAMPLES = ("file:///tmp/hello world.txt", "file:///tmp/hello%20world.txt", "file:///tmp/%2e%2e/secret.txt", "test://UPPER/with space", "test://host/%2Fslash")
 
 
 def _mmeta(caps: dict[str, Any] | None = None, *, client_info: Any = "OMIT") -> dict[str, Any]:
@@ -77,6 +80,15 @@ def _summary(resp: dict[str, Any]) -> dict[str, Any]:
         return {"kind": "rpc_error", "code": e.get("code"), "message": e.get("message"), "has_data": e.get("data") not in ("", None)}
     res = resp.get("result", {})
     return {"kind": "tool_error" if res.get("isError") else "ok", "isError": bool(res.get("isError", False)), "resultType": res.get("resultType")}
+
+
+def _first_text(resp: dict[str, Any]) -> str | None:
+    res = resp.get("result") or {}
+    for key in ("contents", "content"):
+        items = res.get(key)
+        if isinstance(items, list) and items and isinstance(items[0], dict) and isinstance(items[0].get("text"), str):
+            return items[0]["text"]
+    return None
 
 
 def _py_json(py_bin: pathlib.Path, code: str) -> dict[str, Any]:
@@ -97,6 +109,12 @@ def run_sdk_probes(repo_root: pathlib.Path) -> dict[str, Any]:
             ci_probe[f"{label}_init_omit_clientInfo"] = _summary(c.initialize(omit_client_info=True))
         with StdioJsonRpcClient([str(py_bin), "-c", script]) as c:
             proto_neg[f"{label}_modern_no_init"] = _summary(c.request("tools/list", {"_meta": _mmeta()}))
+        with StdioJsonRpcClient([str(py_bin), "-c", script]) as c:
+            c.initialize()
+            proto_neg[f"{label}_modern_after_init"] = _summary(c.request("tools/list", {"_meta": _mmeta()}))
+
+    with StdioJsonRpcClient([str(py130), "-c", SDK_SERVER_130]) as c:
+        proto_neg["mcp_1_30_0_bare_no_init"] = _summary(c.request("tools/list", {}))
 
     with StdioJsonRpcClient([str(py241), "-c", SDK_SERVER_241]) as c:
         disc = c.request("server/discover", {"_meta": _mmeta()})
@@ -108,9 +126,6 @@ def run_sdk_probes(repo_root: pathlib.Path) -> dict[str, Any]:
         ci_probe["mcp_2_4_1_modern_omit_clientInfo"] = {"ok": "result" in disc}
         ci_probe["mcp_2_4_1_modern_null_clientInfo"] = _summary(c.request("tools/list", {"_meta": _mmeta(client_info=None)}))
         proto_neg["mcp_2_4_1_init_after_modern"] = _summary(c.initialize(send_initialized=False))
-    with StdioJsonRpcClient([str(py241), "-c", SDK_SERVER_241]) as c:
-        c.initialize()
-        proto_neg["mcp_2_4_1_modern_after_init"] = _summary(c.request("tools/list", {"_meta": _mmeta()}))
 
     ir_probe: dict[str, Any] = {}
     rs_probe: dict[str, Any] = {}
@@ -159,26 +174,46 @@ def run_sdk_probes(repo_root: pathlib.Path) -> dict[str, Any]:
 
     ucode = (
         "import json; from mcp import types; "
-        "xs=['file:///tmp/hello world.txt','file:///tmp/hello%20world.txt','file:///tmp/%2e%2e/secret.txt','test://UPPER/with space','test://host/%2Fslash']; "
-        "print(json.dumps({u:{'type':type(types.ReadResourceRequestParams(uri=u).uri).__name__,'wire':types.ReadResourceRequestParams(uri=u).model_dump(by_alias=True,mode='json',exclude_none=True)['uri']} for u in xs}))"
+        f"xs={list(URI_SAMPLES)!r}; "
+        "print(json.dumps({u:{'type':type(types.ReadResourceRequestParams(uri=u).uri).__name__,'model_dump':types.ReadResourceRequestParams(uri=u).model_dump(by_alias=True,mode='json',exclude_none=True)['uri']} for u in xs}))"
     )
-    cat2_sdk: dict[str, Any] = {"mcp_1_30_0_uri_model": _py_json(py130, ucode), "mcp_2_4_1_uri_model": _py_json(py241, ucode), "live_resource_template": {}}
+    cat2_sdk: dict[str, Any] = {
+        "mcp_1_30_0_uri_model": _py_json(py130, ucode),
+        "mcp_2_4_1_uri_model": _py_json(py241, ucode),
+        "live_raw_wire_uri_handler": {},
+        "live_resource_template": {},
+    }
+    for label, py_bin, echo_script in (("mcp_1_30_0", py130, URI_ECHO_130), ("mcp_2_4_1", py241, URI_ECHO_241)):
+        with StdioJsonRpcClient([str(py_bin), "-c", echo_script]) as c:
+            c.initialize()
+            cat2_sdk["live_raw_wire_uri_handler"][label] = {
+                u: _first_text(c.request("resources/read", {"uri": u})) for u in URI_SAMPLES
+            }
+
     cat3_sdk: dict[str, Any] = {}
     cat4_sdk: dict[str, Any] = {}
     for label, py_bin, script in pairs:
         with StdioJsonRpcClient([str(py_bin), "-c", script]) as c:
             c.initialize()
-            cat2_sdk["live_resource_template"][label] = {
-                k: _summary(c.request("resources/read", {"uri": uri}))["kind"]
-                for k, uri in (("normal", "audit://doc/readme"), ("encoded_dotdot", "audit://doc/..%2Fsecret"), ("raw_space", "audit://doc/hello world"))
-            }
+            tpl_res: dict[str, Any] = {}
+            for k, uri in (("normal", "audit://doc/readme"), ("encoded_dotdot", "audit://doc/..%2Fsecret"), ("raw_space", "audit://doc/hello world")):
+                resp = c.request("resources/read", {"uri": uri})
+                tpl_res[k] = {"kind": _summary(resp)["kind"], "received": _first_text(resp)}
+            cat2_sdk["live_resource_template"][label] = tpl_res
+
             echo_t = next(t for t in c.request("tools/list", {})["result"]["tools"] if t["name"] == "echo_opt")
+            r_extra = c.request("tools/call", {"name": "echo_opt", "arguments": {"msg": "a", "undeclaredKey": "x"}})
+            extra_payload = json.loads(_first_text(r_extra) or "{}")
             r_meta = c.request("tools/call", {"name": "echo_opt", "arguments": {"msg": "a"}, "_meta": {"auditProbe": "p1"}})
             cat3_sdk[label] = {
                 "echo_opt_schema_keywords": inspect_schema_keywords(echo_t.get("inputSchema", {})),
                 "omit_optional": _summary(c.request("tools/call", {"name": "echo_opt", "arguments": {"msg": "a"}}))["kind"],
                 "explicit_null_optional": _summary(c.request("tools/call", {"name": "echo_opt", "arguments": {"msg": "a", "opt": None}}))["kind"],
-                "undeclared_extra_key": _summary(c.request("tools/call", {"name": "echo_opt", "arguments": {"msg": "a", "undeclaredKey": "x"}}))["kind"],
+                "undeclared_extra_key": {
+                    "kind": _summary(r_extra)["kind"],
+                    "handler_received_keys": extra_payload.get("received_keys"),
+                    "extra_delivered_to_handler": "undeclaredKey" in (extra_payload.get("received_keys") or []),
+                },
                 "request_meta_echoed": "auditProbe" in json.dumps(r_meta.get("result", {}).get("_meta") or {}),
             }
             r_err = c.request("tools/call", {"name": "raise_err", "arguments": {}})
@@ -195,14 +230,7 @@ def run_sdk_probes(repo_root: pathlib.Path) -> dict[str, Any]:
             }
 
     return {
-        "category_1_sdk_wire_drift": {
-            "protocol_negotiation": proto_neg,
-            "omitted_client_info": ci_probe,
-            "input_required_wire": ir_probe,
-            "request_state_continuation": rs_probe,
-            "result_type": rt_probe,
-            "structured_content": sc_probe,
-        },
+        "category_1_sdk_wire_drift": {"protocol_negotiation": proto_neg, "omitted_client_info": ci_probe, "input_required_wire": ir_probe, "request_state_continuation": rs_probe, "result_type": rt_probe, "structured_content": sc_probe},
         "category_2_sdk_uri_canonicalization": cat2_sdk,
         "category_3_sdk_schema_and_meta": cat3_sdk,
         "category_4_sdk_errors_and_surfaces": cat4_sdk,

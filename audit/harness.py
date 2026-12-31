@@ -40,8 +40,7 @@ def redact_text(
     repo_root: pathlib.Path | str | None = None,
     port: int | None = None,
 ) -> str:
-    out = text
-    pairs: list[tuple[str, str]] = []
+    out, pairs = text, []
     for val, token in ((tmpdir, "<TMPDIR>"), (repo_root, "<REPO>")):
         if val is not None:
             p = pathlib.Path(val)
@@ -85,6 +84,20 @@ def inspect_schema_keywords(schema: Any) -> dict[str, int]:
 
     walk(schema)
     return {k: v for k, v in counts.items() if v > 0}
+
+
+def is_schema_nullable(prop_schema: Any) -> bool:
+    """Return True when a JSON Schema property explicitly permits null."""
+    if not isinstance(prop_schema, dict):
+        return False
+    t = prop_schema.get("type")
+    if t == "null" or (isinstance(t, list) and "null" in t):
+        return True
+    return any(
+        isinstance(prop_schema.get(kw), list)
+        and any(isinstance(a, dict) and a.get("type") == "null" for a in prop_schema[kw])
+        for kw in ("anyOf", "oneOf")
+    )
 
 
 def analyze_error_text(text: str, *, tmpdir: pathlib.Path | str | None = None) -> dict[str, Any]:
@@ -170,24 +183,20 @@ class StdioJsonRpcClient:
         proc, self.proc = self.proc, None
         if proc is None:
             return
-        if proc.stdin:
-            try:
-                proc.stdin.close()
-            except OSError:
-                pass
+        for s in (proc.stdin,):
+            if s:
+                try: s.close()
+                except OSError: pass
         if proc.poll() is None:
             proc.terminate()
-            try:
-                proc.wait(timeout=3.0)
+            try: proc.wait(timeout=3.0)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait(timeout=3.0)
-        for stream in (proc.stdout, proc.stderr):
-            if stream:
-                try:
-                    stream.close()
-                except OSError:
-                    pass
+        for s in (proc.stdout, proc.stderr):
+            if s:
+                try: s.close()
+                except OSError: pass
         for t in self._threads:
             t.join(timeout=1.0)
 
@@ -201,13 +210,8 @@ class LocalHttpLoopback:
         self.port = 0
 
     def __enter__(self) -> Self:
-        routes = {
-            "/robots.txt": (200, "text/plain", b"User-agent: *\nAllow: /\n"),
-            "/ok": (200, "text/html; charset=utf-8", b"<html><body><h1>OK</h1><p>audit-ok-body</p></body></html>"),
-            "/%6fk": (200, "text/html; charset=utf-8", b"<html><body><h1>OK</h1><p>audit-ok-body</p></body></html>"),
-            "/a/../ok": (200, "text/html; charset=utf-8", b"<html><body><h1>OK</h1><p>audit-ok-body</p></body></html>"),
-            "/err500": (500, "text/plain", b"simulated-internal-failure"),
-        }
+        ok_html = (200, "text/html; charset=utf-8", b"<html><body><h1>OK</h1><p>audit-ok-body</p></body></html>")
+        routes = {"/robots.txt": (200, "text/plain", b"User-agent: *\nAllow: /\n"), "/ok": ok_html, "/%6fk": ok_html, "/a/../ok": ok_html, "/err500": (500, "text/plain", b"simulated-internal-failure")}
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, format: str, *args: Any) -> None:
@@ -238,9 +242,6 @@ class LocalHttpLoopback:
 
     def __exit__(self, *_exc: object) -> None:
         if self._server is not None:
-            self._server.shutdown()
-            self._server.server_close()
-            self._server = None
+            self._server.shutdown(); self._server.server_close(); self._server = None
         if self._thread is not None:
-            self._thread.join(timeout=2.0)
-            self._thread = None
+            self._thread.join(timeout=2.0); self._thread = None

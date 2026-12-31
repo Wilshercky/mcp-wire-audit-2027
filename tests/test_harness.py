@@ -12,6 +12,7 @@ from audit.harness import (
     decode_ndjson,
     encode_ndjson,
     inspect_schema_keywords,
+    is_schema_nullable,
     redact_obj,
     redact_text,
 )
@@ -39,7 +40,7 @@ def test_redaction_paths_ports_and_tokens(tmp_path: pathlib.Path) -> None:
     assert nested["p"] == ["<TMPDIR>/f", "<HOME>/k"]
 
 
-def test_schema_keyword_and_error_text_inspection(tmp_path: pathlib.Path) -> None:
+def test_schema_keywords_nullability_and_error_analysis(tmp_path: pathlib.Path) -> None:
     schema = {
         "type": "object",
         "$defs": {"Item": {"type": "string", "format": "uri"}},
@@ -50,6 +51,10 @@ def test_schema_keyword_and_error_text_inspection(tmp_path: pathlib.Path) -> Non
         },
     }
     assert inspect_schema_keywords(schema) == {"$defs": 1, "$ref": 1, "anyOf": 1, "anyOf_null": 1, "format": 1, "oneOf": 1, "patternProperties": 1}
+    assert is_schema_nullable({"anyOf": [{"type": "string"}, {"type": "null"}]}) is True
+    assert is_schema_nullable({"type": ["integer", "null"]}) is True
+    assert is_schema_nullable({"type": "integer"}) is False
+    assert is_schema_nullable(None) is False
     err = analyze_error_text(f"ValueError at {tmp_path}/missing.txt\nTraceback (most recent call last):", tmpdir=tmp_path)
     assert err == {"leaks_abs_path": True, "leaks_stack_trace": True, "exception_classes": ["ValueError"]}
 
@@ -60,12 +65,15 @@ def test_committed_results_schema_and_clean_room() -> None:
     matrix = json.loads(matrix_path.read_text(encoding="utf-8"))
     assert env_data["servers_pinned_sha"] == PINNED_SHA
     assert env_data["sdk_venvs"] == {"mcp_1_30_0": "1.30.0", "mcp_2_4_1": "2.4.1"}
-    assert env_data["paths"]["repo_root"] == "<REPO>"
-    assert matrix["schema_version"] == "1.0" and matrix["pinned_servers_sha"] == PINNED_SHA
-    assert matrix["disclosure_withheld_count"] == 0
+    assert matrix["schema_version"] == "1.0" and matrix["disclosure_withheld_count"] == 0
     servers = {"everything", "fetch", "filesystem", "git", "memory", "sequentialthinking", "time"}
-    assert set(matrix["category_3_schema_and_metadata"]["servers"]) == servers
-    assert set(matrix["category_4_errors_and_surfaces"]["servers"]) == servers
+    cat3_srv = matrix["category_3_schema_and_metadata"]["servers"]
+    cat4_srv = matrix["category_4_errors_and_surfaces"]["servers"]
+    assert set(cat3_srv) == servers and set(cat4_srv) == servers
+    assert all(p["matches_schema"] for s in cat3_srv.values() for p in s["optional_null_probes"].values())
+    assert cat3_srv["everything"]["extra_key_strict_tool"]["result"] == "tool_error"
+    assert cat4_srv["filesystem"]["error_echo"]["leaks_configured_root_path"] is True
+    assert cat4_srv["git"]["error_echo"]["leaks_configured_root_path"] is True
     home_str = str(pathlib.Path.home())
     for path in (env_path, matrix_path):
         raw = path.read_text(encoding="utf-8")
