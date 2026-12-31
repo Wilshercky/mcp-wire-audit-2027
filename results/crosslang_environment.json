@@ -1,0 +1,13 @@
+{
+  "host_arch": "arm64",
+  "host_os": "Darwin",
+  "node_version": "v24.16.0",
+  "paths": {"py_1_venv": "<REPO>/vendor/venv-mcp1", "py_2_venv": "<REPO>/vendor/venv-mcp2", "repo_root": "<REPO>", "ts_1_dir": "<REPO>/vendor/ts-sdk-1", "ts_2_dir": "<REPO>/vendor/ts-sdk-2"},
+  "sdks": {
+    "py-1.30.0": {"mcp": "1.30.0", "pydantic": "2.14.4", "python": "3.12.13"},
+    "py-2.4.1": {"mcp": "2.4.1", "pydantic": "2.14.4", "python": "3.12.13"},
+    "ts-1.32.3": {"@modelcontextprotocol/sdk": "1.32.3", "zod": "4.6.7"},
+    "ts-2.6.0": {"@modelcontextprotocol/client": "2.6.0", "@modelcontextprotocol/core": "2.6.0", "@modelcontextprotocol/node": "2.1.3", "@modelcontextprotocol/server": "2.6.0", "zod": "4.6.7"}
+  },
+  "uv_version": "uv 0.11.21"
+}

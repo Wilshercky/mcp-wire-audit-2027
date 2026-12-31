@@ -12,7 +12,10 @@ All probes run offline over stdio JSON-RPC / NDJSON against ephemeral local fixt
 - `audit/probes_servers.py`: Live Categories 2-4 probes across all 7 reference servers.
 - `run_audit.py`: Runs the matrix and writes deterministic, redacted `results/environment.json` and `results/matrix.json` (raw logs stay in gitignored `results/raw_logs/`).
 - `tests/test_harness.py`: Unit tests for framing, redaction, schema inspection, and result integrity.
-- `REPORT.md`: Empirical findings across all four probe categories.
+- `REPORT.md`: Empirical findings across all four probe categories (v1 Python + 7-server audit).
+- `scripts/setup_ts_sdks.sh`: Idempotent, symlink-safe setup for the 4-SDK cross-language corpus (`vendor/venv-mcp1`, `vendor/venv-mcp2`, `vendor/ts-sdk-1`, `vendor/ts-sdk-2`).
+- `audit/ts_fixtures/`, `audit/crosslang.py`, `scripts/run_crosslang_audit.py`: Deterministic 4-SDK TypeScript vs Python wire audit runner and minimal stdio fixtures.
+- `results/crosslang_environment.json`, `results/crosslang_matrix.json`, `CROSSLANG_REPORT.md`, `tests/test_crosslang.py`: Cross-language 4-SDK findings, machine-readable matrix, and verification tests.
 - `LICENSE`: MIT License.
 
 ## Reproduction
@@ -22,6 +25,14 @@ Requirements: Node 24+, `uv`, `git`, and Python 3.11+.
 ```bash
 ./scripts/setup_corpus.sh
 python3 run_audit.py
+.venv/bin/pytest -q
+```
+
+For the 4-SDK cross-language TypeScript vs Python audit (`CROSSLANG_REPORT.md`):
+
+```bash
+./scripts/setup_ts_sdks.sh
+python3 scripts/run_crosslang_audit.py
 .venv/bin/pytest -q
 ```
 
