@@ -15,7 +15,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from audit.harness import redact_obj
-from audit.http_audit import run_http_audit
+from audit.http_audit import install_signal_cleanup, run_http_audit
 from run_audit import format_compact_json
 
 
@@ -51,11 +51,12 @@ def collect_http_metadata(repo_root: pathlib.Path) -> dict[str, Any]:
 
 
 def main() -> int:
+    install_signal_cleanup()
     results_dir = REPO_ROOT / "results"
     results_dir.mkdir(parents=True, exist_ok=True)
     matrix = run_http_audit(REPO_ROOT)
     matrix["metadata"] = collect_http_metadata(REPO_ROOT)
-    (results_dir / "http_matrix.json").write_text(format_compact_json(matrix, max_depth=3) + "\n", encoding="utf-8")
+    (results_dir / "http_matrix.json").write_text(format_compact_json(matrix, max_depth=2) + "\n", encoding="utf-8")
     interop = matrix["cross_language_http_interop"]
     print(f"HTTP wire audit complete: targets={len(matrix['targets'])} interop_ok={sum(1 for v in interop.values() if v.get('ok'))}/{len(interop)} orphans={matrix['orphan_processes_remaining']}")
     return 0

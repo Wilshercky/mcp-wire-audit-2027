@@ -21,8 +21,8 @@ UUID_RE = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 HEX32_RE = re.compile(r"\b[0-9a-f]{32}\b", re.IGNORECASE)
 BARE_JS_ERR_RE = re.compile(r"\b(Error):\s|\b(SyntaxError|TypeError|RangeError|ReferenceError)\b")
 HTTP_STACK_RE = re.compile(
-    r"(Traceback \(most recent call last\):|(?:^|\n|\s)at\s+\S+\s+\([^)]+:\d+:\d+\)|"
-    r'(?:^|\n|\s)at\s+(?:file://)?/\S+:\d+:\d+|File \\?"[^"\\]+\\?", line \d+|&nbsp;at\s+\S+)'
+    r"(Traceback \(most recent call last\):|(?:^|\n|\s)at\s+(?:async\s+)?\S+\s+\([^)]+:\d+:\d+\)|"
+    r'(?:^|\n|\s)at\s+(?:async\s+)?(?:file://)?/\S+:\d+:\d+|File \\?"[^"\\]+\\?", line \d+|&nbsp;at\s+\S+)'
 )
 HTML_PRE_RE = re.compile(r"<pre>(.*?)</pre>", re.DOTALL | re.IGNORECASE)
 AUDITED_HEADERS = (
@@ -176,7 +176,9 @@ def parse_wire_payload(body: str, content_type: str) -> dict[str, Any] | list[An
         return None
 
 
-def analyze_http_error_surface(body: str, content_type: str, *, synthetic_path: str = SYNTHETIC_HTTP_PATH) -> dict[str, Any]:
+def analyze_http_error_surface(
+    body: str, content_type: str, *, synthetic_path: str = SYNTHETIC_HTTP_PATH, repo_root: pathlib.Path | None = None
+) -> dict[str, Any]:
     parsed = parse_wire_payload(body, content_type)
     candidates = [body]
     if parsed is not None:
@@ -189,9 +191,10 @@ def analyze_http_error_surface(body: str, content_type: str, *, synthetic_path: 
     combined = "\n".join(candidates)
     base = analyze_error_text(combined)
     extra = {g for m in BARE_JS_ERR_RE.findall(combined) for g in m if g}
+    has_repo = repo_root is not None and (str(repo_root) in combined or str(repo_root.resolve()) in combined)
     return {
         "leaks_synthetic_path": synthetic_path in combined,
-        "leaks_abs_path": bool(base["leaks_abs_path"] or synthetic_path in combined),
+        "leaks_abs_path": bool(base["leaks_abs_path"] or synthetic_path in combined or has_repo),
         "leaks_stack_trace": bool(base["leaks_stack_trace"] or HTTP_STACK_RE.search(combined)),
         "exception_classes": sorted(set(base["exception_classes"]) | extra),
     }
@@ -223,7 +226,7 @@ def summarize_response(resp: RawHttpResponse, *, port: int, session_ids: list[st
         snippet = m.group(1).replace("<br>", "\n").replace("&nbsp;", " ").strip()
     out: dict[str, Any] = {
         "status": resp.status, "content_type": ct.split(";", 1)[0].strip().lower() if ct else "",
-        "body_snippet": normalize_http_text(snippet[:260], port=port, session_ids=session_ids, repo_root=repo_root),
+        "body_snippet": normalize_http_text(snippet, port=port, session_ids=session_ids, repo_root=repo_root)[:260],
     }
     if isinstance(parsed, dict):
         if isinstance(err := parsed.get("error"), dict):
@@ -237,6 +240,27 @@ def summarize_response(resp: RawHttpResponse, *, port: int, session_ids: list[st
     return out
 
 
+_ACTIVE_SERVERS: set[LoopbackServerProcess] = set()
+
+
+def _clean_child_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k != "NODE_ENV"}
+
+
+def cleanup_active_servers() -> None:
+    for srv in list(_ACTIVE_SERVERS):
+        srv.close()
+
+
+def install_signal_cleanup() -> None:
+    def _handle(signum: int, _frame: object) -> None:
+        cleanup_active_servers()
+        raise SystemExit(128 + signum)
+
+    for sig in (signal.SIGTERM, signal.SIGALRM):
+        signal.signal(sig, _handle)
+
+
 class LoopbackServerProcess:
     """Spawn a loopback-only HTTP fixture in its own process group with strict teardown."""
 
@@ -248,8 +272,12 @@ class LoopbackServerProcess:
         self.port = 0
 
     def __enter__(self) -> Self:
-        self.proc = subprocess.Popen(self.cmd, cwd=str(self.repo_root), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+        self.proc = subprocess.Popen(
+            self.cmd, cwd=str(self.repo_root), env=_clean_child_env(),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True,
+        )
         self.pgid = os.getpgid(self.proc.pid)
+        _ACTIVE_SERVERS.add(self)
         assert self.proc.stdout is not None
         deadline = time.monotonic() + self.startup_timeout
         while time.monotonic() < deadline:
@@ -270,6 +298,7 @@ class LoopbackServerProcess:
         self.close()
 
     def close(self) -> None:
+        _ACTIVE_SERVERS.discard(self)
         proc, pgid, self.proc, self.pgid = self.proc, self.pgid, None, None
         if proc is None:
             return
@@ -341,6 +370,7 @@ def _probe_target(spec: dict[str, Any], repo_root: pathlib.Path) -> dict[str, An
             "prefix_bypass_origin_ip_init": summ(raw_http_request(p, "POST", headers=[*json_hdrs, ("Origin", "http://127.0.0.1.evil.example")], body=_init_body(14))),
             "prefix_bypass_origin_localhost_init": summ(raw_http_request(p, "POST", headers=[*json_hdrs, ("Origin", "http://localhost.evil.example")], body=_init_body(15))),
             "colon_suffix_host_init": summ(raw_http_request(p, "POST", headers=[("Host", "127.0.0.1:evil.example"), *json_hdrs], body=_init_body(16))),
+            "colon_suffix_origin_init": summ(raw_http_request(p, "POST", headers=[*json_hdrs, ("Origin", "http://127.0.0.1:evil.example")], body=_init_body(17))),
         }
 
         # Cat H2: MCP-Protocol-Version enforcement
@@ -392,8 +422,8 @@ def _probe_target(spec: dict[str, Any], repo_root: pathlib.Path) -> dict[str, An
         }
         fail_resp = raw_http_request(p, "POST", headers=[*json_hdrs, *sh4], body=_call_body("fail_tool", {"tag": "h5"}, 50))
         h5 = {
-            "unhandled_tool_exception": {**summ(fail_resp), **analyze_http_error_surface(fail_resp.body, fail_resp.headers.get("content-type", ""))},
-            "malformed_json_error_surface": analyze_http_error_surface(malformed_resp.body, malformed_resp.headers.get("content-type", "")),
+            "unhandled_tool_exception": {**summ(fail_resp), **analyze_http_error_surface(fail_resp.body, fail_resp.headers.get("content-type", ""), repo_root=repo_root)},
+            "malformed_json_error_surface": analyze_http_error_surface(malformed_resp.body, malformed_resp.headers.get("content-type", ""), repo_root=repo_root),
             "default_response_headers": {**{h: base_init.headers.get(h) for h in AUDITED_HEADERS}, "all_header_names": sorted(base_init.headers)},
         }
 
@@ -403,7 +433,7 @@ def _probe_target(spec: dict[str, Any], repo_root: pathlib.Path) -> dict[str, An
 def _run_interop_pair(client_cmd: list[str], server_spec: dict[str, Any], repo_root: pathlib.Path) -> dict[str, Any]:
     with LoopbackServerProcess(server_spec["cmd"], repo_root) as srv:
         cmd = [str(repo_root / a) if a.startswith(("vendor/", "fixtures/")) else a for a in client_cmd] + [f"http://127.0.0.1:{srv.port}/mcp"]
-        proc = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, timeout=20, check=False)
+        proc = subprocess.run(cmd, cwd=str(repo_root), env=_clean_child_env(), capture_output=True, text=True, timeout=20, check=False)
         out = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
         data: dict[str, Any]
         try:
@@ -414,12 +444,14 @@ def _run_interop_pair(client_cmd: list[str], server_spec: dict[str, Any], repo_r
         return redact_obj(data, repo_root=repo_root, port=srv.port)
 
 
-def count_orphan_fixture_processes() -> list[str]:
+def count_orphan_fixture_processes(repo_root: pathlib.Path | None = None) -> list[str]:
     out = subprocess.check_output(["ps", "-Ao", "pid=,ppid=,pgid=,command="], text=True, timeout=10)
     me = str(os.getpid())
+    roots = {str(repo_root), str(repo_root.resolve())} if repo_root is not None else None
     return [
         s for line in out.splitlines() if (s := line.strip()) and s.split(None, 1)[0] != me
         and any(tok in s for tok in ("fixtures/http_py_server.py", "fixtures/http_ts_server.mjs"))
+        and (roots is None or any(r in s for r in roots))
     ]
 
 
@@ -435,7 +467,7 @@ def run_http_audit(repo_root: pathlib.Path) -> dict[str, Any]:
         "py-1.30.0->ts-1.32.3-express": _run_interop_pair(py1_cli, SERVER_SPECS["ts-1.32.3-express"], repo_root),
         "ts-1.32.3->py-1.30.0": _run_interop_pair(["node", "fixtures/http_ts_client.mjs", "v1"], SERVER_SPECS["py-1.30.0"], repo_root),
     }
-    orphans = count_orphan_fixture_processes()
+    orphans = count_orphan_fixture_processes(repo_root)
     if orphans:
         raise RuntimeError(f"Orphan HTTP fixture processes detected after teardown: {orphans}")
     return redact_obj(

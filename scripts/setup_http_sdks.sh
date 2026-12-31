@@ -8,7 +8,9 @@ ZOD_VER="4.6.7"
 EXPRESS_VER="5.3.0"
 MCP_EXPRESS_VER="2.0.3"
 MCP_NODE_VER="2.1.3"
-PYDANTIC_CONSTRAINTS=("pydantic==2.14.4" "pydantic-core==2.50.5")
+STARLETTE_VER="1.11.2"
+UVICORN_VER="0.58.0"
+PY_HTTP_PINS=("pydantic==2.14.4" "pydantic-core==2.50.5" "starlette==${STARLETTE_VER}" "uvicorn==${UVICORN_VER}")
 
 mkdir -p "${VENDOR_DIR}" "${ROOT_DIR}/results/raw_logs"
 
@@ -16,8 +18,11 @@ ensure_venv() { [[ -x "$1/bin/python" ]] || uv venv --python "${PYTHON_SPEC}" "$
 
 install_py_sdk() {
   ensure_venv "$1"
-  if [[ "$("$1/bin/python" -c "import importlib.metadata as m; print(m.version('mcp'))" 2>/dev/null || true)" != "$2" ]]; then
-    uv pip install --python "$1/bin/python" "mcp==$2" "${PYDANTIC_CONSTRAINTS[@]}"
+  local want="$2:${STARLETTE_VER}:${UVICORN_VER}"
+  local have
+  have="$("$1/bin/python" -c "import importlib.metadata as m; print(':'.join(m.version(p) for p in ('mcp','starlette','uvicorn')))" 2>/dev/null || true)"
+  if [[ "${have}" != "${want}" ]]; then
+    uv pip install --python "$1/bin/python" "mcp==$2" "${PY_HTTP_PINS[@]}"
   fi
 }
 
@@ -39,8 +44,8 @@ install_ts_sdk() {
 install_py_sdk "${VENDOR_DIR}/venv-mcp1" "1.30.0"
 install_py_sdk "${VENDOR_DIR}/venv-mcp2" "2.4.1"
 
-TS1_PKG='{"name":"mcp-audit-http-ts-1","private":true,"type":"module","dependencies":{"@modelcontextprotocol/sdk":"1.32.3","zod":"'"${ZOD_VER}"'"}}'
-TS1_CHECK="const fs=require('fs');const v=p=>JSON.parse(fs.readFileSync('node_modules/'+p+'/package.json','utf8')).version;if(v('@modelcontextprotocol/sdk')!=='1.32.3'||v('zod')!=='${ZOD_VER}')process.exit(1);"
+TS1_PKG='{"name":"mcp-audit-http-ts-1","private":true,"type":"module","dependencies":{"@modelcontextprotocol/sdk":"1.32.3","express":"'"${EXPRESS_VER}"'","zod":"'"${ZOD_VER}"'"}}'
+TS1_CHECK="const fs=require('fs');const v=p=>JSON.parse(fs.readFileSync('node_modules/'+p+'/package.json','utf8')).version;if(v('@modelcontextprotocol/sdk')!=='1.32.3'||v('express')!=='${EXPRESS_VER}'||v('zod')!=='${ZOD_VER}')process.exit(1);"
 install_ts_sdk "${VENDOR_DIR}/ts-sdk-1" "${TS1_PKG}" "${TS1_CHECK}"
 
 TS2_PKG='{"name":"mcp-audit-http-ts-2","private":true,"type":"module","dependencies":{"@modelcontextprotocol/client":"2.6.0","@modelcontextprotocol/core":"2.6.0","@modelcontextprotocol/express":"'"${MCP_EXPRESS_VER}"'","@modelcontextprotocol/node":"'"${MCP_NODE_VER}"'","@modelcontextprotocol/server":"2.6.0","express":"'"${EXPRESS_VER}"'","zod":"'"${ZOD_VER}"'"}}'
