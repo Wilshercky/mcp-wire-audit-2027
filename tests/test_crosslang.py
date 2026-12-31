@@ -25,6 +25,9 @@ def test_crosslang_error_detector_paths_stacks_and_reprs() -> None:
     assert res_py["leaks_stack_trace"] is True
     assert res_py["exception_classes"] == ["RuntimeError"]
 
+    escaped_frame = json.dumps({"text": 'File "/srv/a.py", line 3'})
+    assert analyze_crosslang_error(escaped_frame)["leaks_stack_trace"] is True
+
     camel = json.dumps({"text": 'Failed: UnsupportedProtocol("missing scheme") and ZodError'})
     res_camel = analyze_crosslang_error(camel)
     assert res_camel["exception_classes"] == ["UnsupportedProtocol", "ZodError"]
@@ -55,12 +58,21 @@ def test_committed_crosslang_matrix_and_environment_integrity() -> None:
         "py-2.4.1->ts-1.32.3",
     }
     assert required_pairs.issubset(set(cat1["interop_pairs"]))
+    assert len(cat1["interop_pairs"]) == 9
     assert all(v["ok"] and v["exit_code"] == 0 and not v["callIsError"] for v in cat1["interop_pairs"].values())
     assert cat1["interop_pairs"]["ts-2.6.0(auto)->py-2.4.1"]["negotiatedVersion"] == "2026-07-28"
+    assert cat1["interop_pairs"]["py-2.4.1(auto)->ts-2.6.0"]["negotiatedVersion"] == "2026-07-28"
+    assert cat1["interop_pairs"]["py-2.4.1(auto)->ts-2.6.0"]["callPayload"]["meta_keys"] == []
     assert cat1["sdks"]["py-1.30.0"]["elicit_legacy_without_cap"]["kind"] == "server_request_sent"
+    assert cat1["sdks"]["py-2.4.1"]["elicit_ctx_legacy_without_cap"]["kind"] == "server_request_sent"
+    assert cat1["sdks"]["py-2.4.1"]["elicit_ctx_modern_without_cap"]["code"] == -32600
     assert cat1["sdks"]["py-2.4.1"]["elicit_modern_2026"]["tampered_request_state"]["code"] == -32602
     assert cat1["sdks"]["ts-2.6.0"]["elicit_modern_2026"]["tampered_request_state"]["kind"] == "ok"
+    assert cat1["sdks"]["ts-2.6.0"]["elicit_modern_2026"]["mutated_target_arg"]["handler_payload"]["target"] == "beta-mutated"
     assert cat1["sdks"]["ts-2.6.0"]["modern_null_clientInfo"]["code"] == -32602
+    assert cat1["sdks"]["ts-2.6.0"]["modern_after_legacy_init"]["kind"] == "ok"
+    assert "resultType" not in cat1["sdks"]["ts-2.6.0"]["modern_after_legacy_init"]
+    assert cat1["sdks"]["ts-1.32.3"]["init_null_clientInfo"]["code"] == -32603
     assert cat1["sdks"]["py-2.4.1"]["modern_null_clientInfo"]["kind"] == "ok"
 
     cat2 = mat["category_2_uri_normalization_traversal"]
@@ -68,10 +80,16 @@ def test_committed_crosslang_matrix_and_environment_integrity() -> None:
         assert cat2[sdk]["static_resource"]["dotdot_raw"]["outcome"] == "mutated"
         assert cat2[sdk]["static_resource"]["dotdot_encoded"]["outcome"] == "mutated"
         assert cat2[sdk]["resource_template"]["dotdot_encoded_slash"]["outcome"] == "passed_raw"
+    assert cat2["py-1.30.0"]["static_resource"]["dotdot_encoded_slash"]["code"] == 0
     assert cat2["py-2.4.1"]["static_resource"]["dotdot_raw"]["outcome"] == "blocked"
     assert cat2["py-2.4.1"]["resource_template"]["dotdot_encoded_slash"]["outcome"] == "blocked"
+    assert "audit://host/base/hello world" in cat2["ts-1.32.3"]["static_resources_listed"]
+    assert cat2["ts-1.32.3"]["static_resource"]["unencoded_space"]["code"] == -32602
+    for sdk in ("py-1.30.0", "py-2.4.1", "ts-2.6.0"):
+        assert cat2[sdk]["static_resource"]["unencoded_space"]["code"] is None
 
     cat3 = mat["category_3_zod_vs_pydantic_schema"]
+    assert cat3["ts-2.6.0"]["emitted_input_schema"]["$schema"] == "https://json-schema.org/draft/2020-12/schema"
     for sdk in mat["sdks"]:
         props = cat3[sdk]["emitted_input_schema"]["properties"]
         assert is_schema_nullable(props["nullable_opt"]) is True

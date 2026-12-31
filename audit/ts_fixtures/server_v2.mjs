@@ -37,6 +37,9 @@ if (process.argv.includes("--uri-echo")) {
     server.registerResource("static_doc", "audit://host/base/doc", { mimeType: "application/json" }, async (uri) => ({
       contents: [{ uri: uri.href, text: JSON.stringify({ kind: "static", href: uri.href }) }],
     }));
+    server.registerResource("static_space", "audit://host/base/hello world", { mimeType: "application/json" }, async (uri) => ({
+      contents: [{ uri: uri.href, text: JSON.stringify({ kind: "static_space", href: uri.href }) }],
+    }));
     server.registerResource("tpl_item", new ResourceTemplate("audit://host/tpl/{item}", { list: undefined }), { mimeType: "application/json" }, async (uri, vars) => ({
       contents: [{ uri: uri.href, text: JSON.stringify({ kind: "template", href: uri.href, item: vars.item }) }],
     }));

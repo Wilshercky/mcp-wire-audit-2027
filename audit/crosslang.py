@@ -30,12 +30,12 @@ JS_PY_STACK_RE = re.compile(
     r"(Traceback \(most recent call last\):|"
     r"(?:^|\n|\s)at\s+\S+\s+\([^)]+:\d+:\d+\)|"
     r"(?:^|\n|\s)at\s+(?:file://)?/\S+:\d+:\d+|"
-    r'File "[^"]+", line \d+|'
+    r'File \\?"[^"\\]+\\?", line \d+|'
     r"\.(?:mjs|cjs|js|ts|py):\d+)"
 )
 
 PY_SERVER_V1 = r'''
-import json
+import functools, json
 from typing import Literal
 from pydantic import BaseModel
 from mcp.server.fastmcp import Context, FastMCP
@@ -45,10 +45,12 @@ class ConfirmForm(BaseModel):
 def _meta(ctx: Context | None) -> dict:
     m = getattr(getattr(ctx, "request_context", None), "meta", None) if ctx else None
     return m.model_dump(by_alias=True, exclude_none=True) if hasattr(m, "model_dump") else (dict(m) if m else {})
-@app.tool()
-def schema_probe(required: str, enum_arg: Literal["a", "b"], optional_non_null: str = "unset", nullable_opt: str | None = None, ctx: Context | None = None) -> str:
-    meta = _meta(ctx)
-    args = {"required": required, "enum_arg": enum_arg, "optional_non_null": optional_non_null, "nullable_opt": nullable_opt}
+def schema_probe(required: str, enum_arg: Literal["a", "b"], optional_non_null: str = "unset", nullable_opt: str | None = None, ctx: Context | None = None) -> str: ...
+@app.tool(name="schema_probe")
+@functools.wraps(schema_probe)
+def _schema_probe_impl(**kw) -> str:
+    meta = _meta(kw.get("ctx"))
+    args = {k: v for k, v in kw.items() if k != "ctx"}
     return json.dumps({"received_keys": sorted(args), "received_args": args, "handler_saw_meta": "auditProbe" in meta, "meta_keys": sorted(meta)})
 @app.tool()
 def fail_tool(tag: str = "err") -> str:
@@ -60,6 +62,9 @@ async def elicit_probe(target: str, ctx: Context) -> str:
 @app.resource("audit://host/base/doc", mime_type="application/json")
 def static_doc() -> str:
     return json.dumps({"kind": "static", "href": "audit://host/base/doc"})
+@app.resource("audit://host/base/hello world", mime_type="application/json")
+def static_space() -> str:
+    return json.dumps({"kind": "static_space", "href": "audit://host/base/hello world"})
 @app.resource("audit://host/tpl/{item}", mime_type="application/json")
 def tpl_item(item: str) -> str:
     return json.dumps({"kind": "template", "item": item})
@@ -67,7 +72,7 @@ app.run(transport="stdio")
 '''
 
 PY_SERVER_V2 = r'''
-import json
+import functools, json
 from typing import Annotated, Literal
 from pydantic import BaseModel
 from mcp.server.elicitation import AcceptedElicitation, ElicitationResult
@@ -81,10 +86,12 @@ def ask_approval(target: str) -> Elicit[ConfirmForm]:
 def _meta(ctx: Context | None) -> dict:
     m = getattr(getattr(ctx, "request_context", None), "meta", None) if ctx else None
     return m.model_dump(by_alias=True, exclude_none=True) if hasattr(m, "model_dump") else (dict(m) if m else {})
-@app.tool()
-def schema_probe(required: str, enum_arg: Literal["a", "b"], optional_non_null: str = "unset", nullable_opt: str | None = None, ctx: Context | None = None) -> str:
-    meta = _meta(ctx)
-    args = {"required": required, "enum_arg": enum_arg, "optional_non_null": optional_non_null, "nullable_opt": nullable_opt}
+def schema_probe(required: str, enum_arg: Literal["a", "b"], optional_non_null: str = "unset", nullable_opt: str | None = None, ctx: Context | None = None) -> str: ...
+@app.tool(name="schema_probe")
+@functools.wraps(schema_probe)
+def _schema_probe_impl(**kw) -> str:
+    meta = _meta(kw.get("ctx"))
+    args = {k: v for k, v in kw.items() if k != "ctx"}
     return json.dumps({"received_keys": sorted(args), "received_args": args, "handler_saw_meta": "auditProbe" in meta, "meta_keys": sorted(meta)})
 @app.tool()
 def fail_tool(tag: str = "err") -> str:
@@ -94,9 +101,16 @@ def elicit_probe(target: str, approval: Annotated[ElicitationResult[ConfirmForm]
     if isinstance(approval, AcceptedElicitation):
         return json.dumps({"target": target, "action": "accept", "confirmed": approval.data.confirm})
     return json.dumps({"target": target, "action": approval.action, "confirmed": None})
+@app.tool()
+async def elicit_ctx_probe(target: str, ctx: Context) -> str:
+    res = await ctx.elicit(message=f"Approve {target}?", schema=ConfirmForm)
+    return json.dumps({"target": target, "action": getattr(res, "action", None)})
 @app.resource("audit://host/base/doc", mime_type="application/json")
 def static_doc() -> str:
     return json.dumps({"kind": "static", "href": "audit://host/base/doc"})
+@app.resource("audit://host/base/hello world", mime_type="application/json")
+def static_space() -> str:
+    return json.dumps({"kind": "static_space", "href": "audit://host/base/hello world"})
 @app.resource("audit://host/tpl/{item}", mime_type="application/json")
 def tpl_item(item: str) -> str:
     return json.dumps({"kind": "template", "item": item})
@@ -119,8 +133,21 @@ import asyncio, json, sys
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 async def main() -> None:
-    cmd, *args = sys.argv[1:]
+    args_in = sys.argv[1:]
+    mode = "legacy"
+    if args_in and args_in[0].startswith("--mode="):
+        mode = args_in.pop(0).split("=", 1)[1]
+    cmd, *args = args_in
     try:
+        if mode == "auto":
+            from mcp.client.client import Client
+            async with Client(StdioServerParameters(command=cmd, args=args), mode="auto") as c:
+                tools = await c.list_tools()
+                call = await c.call_tool("schema_probe", {"required": "interop-ok", "enum_arg": "a"})
+                txt = call.content[0].text if call.content and hasattr(call.content[0], "text") else None
+                si = getattr(c, "server_info", None)
+                print(json.dumps({"ok": True, "mode": "auto", "negotiatedVersion": c.protocol_version, "serverInfo": {"name": si.name, "version": si.version} if si else None, "toolNames": sorted(t.name for t in tools.tools), "callIsError": bool(getattr(call, "is_error", False)), "callPayload": json.loads(txt) if txt else None}))
+            return
         async with stdio_client(StdioServerParameters(command=cmd, args=args)) as (r, w):
             async with ClientSession(r, w) as s:
                 init = await s.initialize()
@@ -275,6 +302,12 @@ def _run_cat1(cmds: dict[str, dict[str, list[str]]], repo_root: pathlib.Path) ->
         with StdioJsonRpcClient(scmd) as c:
             c.initialize(protocol_version="2025-11-25")
             entry["elicit_legacy_without_cap"] = _request_or_server_push(c, "tools/call", {"name": "elicit_probe", "arguments": {"target": "alpha"}})
+        if sdk == "py-2.4.1":
+            with StdioJsonRpcClient(scmd) as c:
+                c.initialize(protocol_version="2025-11-25")
+                entry["elicit_ctx_legacy_without_cap"] = _request_or_server_push(c, "tools/call", {"name": "elicit_ctx_probe", "arguments": {"target": "alpha"}})
+            with StdioJsonRpcClient(scmd) as c:
+                entry["elicit_ctx_modern_without_cap"] = _wire_summary(c.request("tools/call", {"name": "elicit_ctx_probe", "arguments": {"target": "alpha"}, "_meta": _mmeta()}))
 
         if sdk in ("py-2.4.1", "ts-2.6.0"):
             elicit_modern: dict[str, Any] = {}
@@ -307,6 +340,7 @@ def _run_cat1(cmds: dict[str, dict[str, list[str]]], repo_root: pathlib.Path) ->
     interop_pairs = (
         ("py-1.30.0->ts-1.32.3", cmds["py-1.30.0"]["client"], cmds["ts-1.32.3"]["server"]),
         ("py-2.4.1->ts-2.6.0", cmds["py-2.4.1"]["client"], cmds["ts-2.6.0"]["server"]),
+        ("py-2.4.1(auto)->ts-2.6.0", cmds["py-2.4.1"]["client"] + ["--mode=auto"], cmds["ts-2.6.0"]["server"]),
         ("ts-1.32.3->py-1.30.0", cmds["ts-1.32.3"]["client"], cmds["py-1.30.0"]["server"]),
         ("ts-2.6.0->py-2.4.1", cmds["ts-2.6.0"]["client"] + ["--negotiation=legacy"], cmds["py-2.4.1"]["server"]),
         ("ts-2.6.0(auto)->py-2.4.1", cmds["ts-2.6.0"]["client"] + ["--negotiation=auto"], cmds["py-2.4.1"]["server"]),
@@ -346,6 +380,7 @@ def _run_cat2(cmds: dict[str, dict[str, list[str]]]) -> dict[str, Any]:
         static_res, tpl_res = {}, {}
         with StdioJsonRpcClient(cfg["server"]) as c:
             c.initialize()
+            listed_static = sorted(r["uri"] for r in (c.request("resources/list", {}).get("result") or {}).get("resources", []))
             for name, uri in STATIC_URI_CASES:
                 static_res[name] = _classify_uri_response(uri, c.request("resources/read", {"uri": uri}), field="href")
             for name, uri in TEMPLATE_URI_CASES:
@@ -356,7 +391,7 @@ def _run_cat2(cmds: dict[str, dict[str, list[str]]]) -> dict[str, Any]:
                     classified["observed_uri"] = f"audit://host/tpl/{classified.get('observed_item')}"
                     classified["outcome"] = "passed_raw" if classified.get("observed_item") == exp else "mutated"
                 tpl_res[name] = classified
-        out[sdk] = {"lowlevel_raw_read": lowlevel, "static_resource": static_res, "resource_template": tpl_res}
+        out[sdk] = {"lowlevel_raw_read": lowlevel, "static_resources_listed": listed_static, "static_resource": static_res, "resource_template": tpl_res}
     return out
 
 
