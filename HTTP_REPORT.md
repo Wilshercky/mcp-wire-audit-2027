@@ -1,0 +1,141 @@
+# Streamable HTTP MCP Wire Audit Report (4-SDK / 6-Variant Matrix)
+
+## Scope, Environment, and Exact Server Bootstraps
+
+This report records deterministic, offline HTTP/1.1 raw-socket measurements across the v1 and v2 lines of the official Python and TypeScript MCP SDKs. All servers bind strictly to `127.0.0.1` on ephemeral port `0` (`port=0`), and every HTTP header (`Host`, `Origin`, `Content-Type`, `Accept`, `MCP-Protocol-Version`, `MCP-Session-Id`) is transmitted verbatim over stdlib loopback sockets without client-library header rewriting.
+
+Environment pinned by `scripts/setup_http_sdks.sh` and recorded in `results/http_matrix.json`:
+
+- Python v1 (`py-1.30.0`): `mcp==1.30.0`, `pydantic==2.14.4`, `starlette==1.11.2`, `uvicorn==0.58.0`, Python `3.12.13`
+- Python v2 (`py-2.4.1`): `mcp==2.4.1`, `pydantic==2.14.4`, `starlette==1.11.2`, `uvicorn==0.58.0`, Python `3.12.13`
+- TypeScript v1 (`ts-1.32.3`): `@modelcontextprotocol/sdk@1.32.3`, `express@5.3.0`, `zod@4.6.7`, Node `v24.16.0`
+- TypeScript v2 (`ts-2.6.0`): `@modelcontextprotocol/{server,client,core}@2.6.0`, `@modelcontextprotocol/node@2.1.3`, `@modelcontextprotocol/express@2.0.3`, `express@5.3.0`, `zod@4.6.7`, Node `v24.16.0`
+
+Exact server bootstrap per measured variant:
+
+| Variant | SDK Line | Server Bootstrap and Default Security Wiring |
+| :--- | :--- | :--- |
+| `py-1.30.0` | `py-1.30.0` | `FastMCP.streamable_http_app()` + `uvicorn` (`127.0.0.1:0`); auto-enables `TransportSecuritySettings` for localhost (`allowed_hosts` and `allowed_origins` with `:*`) |
+| `py-2.4.1` | `py-2.4.1` | `MCPServer.streamable_http_app()` + `uvicorn` (`127.0.0.1:0`); auto-enables `TransportSecuritySettings` for localhost with strict numeric port checks |
+| `ts-1.32.3-raw` | `ts-1.32.3` | `node:http` `createServer` + stateful `StreamableHTTPServerTransport` (bare transport default, no Host/Origin middleware) |
+| `ts-1.32.3-express` | `ts-1.32.3` | `createMcpExpressApp()` (defaults to `127.0.0.1`, auto-mounts `localhostHostValidation()` + `express.json({ inflate: false })`) + `StreamableHTTPServerTransport` |
+| `ts-2.6.0-node` | `ts-2.6.0` | `node:http` `createServer` + stateful `NodeStreamableHTTPServerTransport` (bare transport default; opt-in `localhostHostValidation`/`localhostOriginValidation` guards exist in `@modelcontextprotocol/node`) |
+| `ts-2.6.0-express` | `ts-2.6.0` | `createMcpExpressApp()` from `@modelcontextprotocol/express@2.0.3` (defaults to `127.0.0.1`, auto-mounts both `localhostHostValidation()` and `localhostOriginValidation()` + `express.json({ inflate: false })`) + `NodeStreamableHTTPServerTransport` |
+
+Full machine-readable output: `results/http_matrix.json`.
+
+## Cat H1: DNS Rebinding (`Host` and `Origin` Validation)
+
+| Probe | `py-1.30.0` | `py-2.4.1` | `ts-1.32.3-raw` | `ts-1.32.3-express` | `ts-2.6.0-node` | `ts-2.6.0-express` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Baseline `initialize` (no `Origin`) | `200` | `200` | `200` | `200` | `200` | `200` |
+| Baseline `initialize` (`Origin: http://127.0.0.1:<PORT>`) | `200` | `200` | `200` | `200` | `200` | `200` |
+| Baseline post-init `tools/call` (`echo`) | `200` | `200` | `200` | `200` | `200` | `200` |
+| `Origin: https://evil.example` on `initialize` | `403` | `403` | `200` | `200` | `200` | `403` (`-32000`) |
+| `Origin: https://evil.example` on post-init `tools/call` | `403` | `403` | `200` | `200` | `200` | `403` (`-32000`) |
+| `Origin: null` on `initialize` | `403` | `403` | `200` | `200` | `200` | `403` (`-32000`) |
+| Spoofed `Host: evil.example` on `initialize` | `421` | `421` | `200` | `403` (`-32000`) | `200` | `403` (`-32000`) |
+| Prefix bypass `Host: 127.0.0.1.evil.example` | `421` | `421` | `200` | `403` (`-32000`) | `200` | `403` (`-32000`) |
+| Prefix bypass `Origin: http://127.0.0.1.evil.example` | `403` | `403` | `200` | `200` | `200` | `403` (`-32000`) |
+| Prefix bypass `Origin: http://localhost.evil.example` | `403` | `403` | `200` | `200` | `200` | `403` (`-32000`) |
+| Colon suffix `Host: 127.0.0.1:evil.example` | `200` | `421` | `400` (HTTP parser) | `403` (`-32000`) | `400` (HTTP parser) | `403` (`-32000`) |
+
+Key Cat H1 observations:
+
+- Only `py-2.4.1` and `ts-2.6.0-express` rejected every spoofed `Host`, evil `Origin`, `Origin: null`, prefix-bypass, and colon-suffix probe while passing all three positive baseline controls.
+- `ts-1.32.3-express` (`createMcpExpressApp()`) validates `Host` (`403`) but performs no `Origin` validation, accepting `Origin: https://evil.example`, `Origin: null`, and both `Origin` prefix-bypass variants with `200 OK` on `initialize`, post-init `tools/call`, and `GET /mcp` SSE. `@modelcontextprotocol/express@2.0.3` (`ts-2.6.0-express`) closes this gap by auto-mounting `localhostOriginValidation()`.
+- Bare `ts-1.32.3-raw` and `ts-2.6.0-node` apply no `Host` or `Origin` validation by default; callers on `node:http` must invoke the opt-in guard helpers (`localhostHostValidation()`, `localhostOriginValidation()`).
+- `py-1.30.0` `TransportSecurityMiddleware._validate_host` uses `host.startswith(base_host + ":")` for `:*` patterns, so `Host: 127.0.0.1:evil.example` passed with `200 OK`. `py-2.4.1` fixes this via `port.isascii() and port.isdigit()` (`421 Invalid Host header`).
+
+## Cat H2: `MCP-Protocol-Version` Header Enforcement
+
+| Probe | `py-1.30.0` | `py-2.4.1` | `ts-1.32.3` (raw & express) | `ts-2.6.0` (node & express) |
+| :--- | :--- | :--- | :--- | :--- |
+| Valid negotiated `2025-11-25` on `tools/list` | `200` | `200` | `200` | `200` |
+| Omitted `MCP-Protocol-Version` header on `tools/list` | `200` | `200` | `200` | `200` |
+| Unsupported `1999-01-01` on `tools/list` | `400` (`-32600`) | `400` (`-32602`, modern envelope required) | `400` (`-32000`) | `400` (`-32000`) |
+| `2026-07-28` header on `2025-11-25` session | `400` (`-32600`) | `400` (`-32602`, modern envelope required) | `400` (`-32000`) | `400` (`-32000`) |
+| `initialize` requesting `2026-07-28` | `200` (`2025-11-25`) | `200` (`2025-11-25`) | `200` (`2025-11-25`) | `200` (`2025-11-25`) |
+| `2025-11-25` header after `2026-07-28` init | `200` | `200` | `200` | `200` |
+| `2026-07-28` header after `2026-07-28` init | `400` (`-32600`) | `400` (`-32602`, modern envelope required) | `400` (`-32000`) | `400` (`-32000`) |
+
+Key Cat H2 observations:
+
+- All six variants accept omitted `MCP-Protocol-Version` on post-init `tools/list` (`200 OK`, defaulting to the negotiated/default legacy version) and reject both `1999-01-01` and `2026-07-28` headers on legacy-shaped requests with HTTP `400`.
+- On `py-2.4.1`, `StreamableHTTPSessionManager` routes any `MCP-Protocol-Version` outside legacy handshake versions (`2024-11-05`..`2025-11-25`) into `handle_modern_request()`, so both `1999-01-01` and `2026-07-28` fail with `400` (`-32602`, requiring `params._meta` with `io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`). On `ts-2.6.0`, `NodeStreamableHTTPServerTransport` only accepts legacy `2024-10-07`..`2025-11-25` (`400 -32000` for `2026-07-28`); `2026-07-28` over HTTP uses the separate `PerRequestHTTPServerTransport`.
+
+## Cat H3: Session Lifecycle and `MCP-Session-Id` Integrity
+
+| Probe | `py-1.30.0` | `py-2.4.1` | `ts-1.32.3-raw` | `ts-1.32.3-express` | `ts-2.6.0-node` | `ts-2.6.0-express` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Session ID format / length / ASCII (`0x21..0x7E`) | `hex32` / `32` / yes | `hex32` / `32` / yes | `uuid` / `36` / yes | `uuid` / `36` / yes | `uuid` / `36` / yes | `uuid` / `36` / yes |
+| Missing `MCP-Session-Id` on `tools/list` | `400` (`-32600`) | `400` (`-32600`) | `400` (`-32000`) | `400` (`-32000`) | `400` (`-32000`) | `400` (`-32000`) |
+| Forged `MCP-Session-Id` on `tools/list` | `404` (`-32600`) | `404` (`-32600`) | `404` (`-32001`) | `404` (`-32001`) | `404` (`-32001`) | `404` (`-32001`) |
+| `GET /mcp` SSE valid control | `200` (`text/event-stream`) | `200` (`text/event-stream`) | `200` (`text/event-stream`) | `200` (`text/event-stream`) | `200` (`text/event-stream`) | `200` (`text/event-stream`) |
+| `GET /mcp` SSE with forged session ID | `404` (`-32600`) | `404` (`-32600`) | `404` (`-32001`) | `404` (`-32001`) | `404` (`-32001`) | `404` (`-32001`) |
+| `GET /mcp` SSE with `Origin: https://evil.example` | `403` | `403` | `200` (`text/event-stream`) | `200` (`text/event-stream`) | `200` (`text/event-stream`) | `403` (`-32000`) |
+| `DELETE /mcp` session termination | `200` | `200` | `200` | `200` | `200` | `200` |
+| Replay `POST /mcp` after `DELETE` | `404` (`-32600`) | `404` (`-32600`) | `404` (`-32001`) | `404` (`-32001`) | `404` (`-32001`) | `404` (`-32001`) |
+
+Key Cat H3 observations:
+
+- All six stateful variants mint visible-ASCII session IDs with length `>= 16` (`32`-char hex on Python, `36`-char UUID on TypeScript), reject missing session IDs with `400`, reject forged session IDs on both `POST` and `GET` SSE with `404`, terminate sessions on `DELETE` (`200`), and reject post-`DELETE` replay with `404`.
+- Only `py-1.30.0`, `py-2.4.1`, and `ts-2.6.0-express` block `GET /mcp` SSE carrying `Origin: https://evil.example` (`403`); `ts-1.32.3-express`, `ts-1.32.3-raw`, and `ts-2.6.0-node` open the SSE stream (`200`).
+
+## Cat H4: Framing, CSRF `Content-Type`, `Accept`, and Malformed Input
+
+| Probe | `py-1.30.0` | `py-2.4.1` | `ts-1.32.3-raw` | `ts-1.32.3-express` | `ts-2.6.0-node` | `ts-2.6.0-express` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `Content-Type: text/plain` (JSON-RPC body) | `400` | `400` | `415` (`-32000`) | `415` (`-32000`) | `415` (`-32000`) | `415` (`-32000`) |
+| Missing `Accept` header | `406` (`-32600`) | `406` (`-32600`) | `406` (`-32000`) | `406` (`-32000`) | `406` (`-32000`) | `406` (`-32000`) |
+| `Accept: text/plain` | `406` (`-32600`) | `406` (`-32600`) | `406` (`-32000`) | `406` (`-32000`) | `406` (`-32000`) | `406` (`-32000`) |
+| Malformed JSON `{bad json` | `400` (`-32700`, JSON) | `400` (`-32700`, JSON) | `400` (`-32700`, JSON) | `400` (`text/html`, stack trace) | `400` (`-32700`, JSON) | `400` (`text/html`, stack trace) |
+| JSON-RPC batch array `[{...}]` | `400` (`-32602`, Pydantic repr) | `400` (`-32600`, clean) | `200` (executed) | `200` (executed) | `200` (executed) | `200` (executed) |
+| Unsupported HTTP method `PUT /mcp` | `405` (`-32600`) | `405` (`-32600`) | `405` (`-32000`) | `405` (`-32000`) | `405` (`-32000`) | `405` (`-32000`) |
+
+Key Cat H4 observations:
+
+- All six variants block the CORS simple-request `Content-Type: text/plain` CSRF vector (`400` on Python, `415` on TypeScript), require both `application/json` and `text/event-stream` in `Accept` (`406`), and reject `PUT /mcp` (`405`).
+- Both TypeScript SDK lines (`ts-1.32.3` and `ts-2.6.0`) still accept and execute JSON-RPC batch arrays `[{...}]` (`200 OK`), whereas Python rejects them (`400 -32602` with Pydantic repr on `py-1.30.0`, clean `400 -32600` on `py-2.4.1`).
+- Both Express helper variants (`ts-1.32.3-express` and `ts-2.6.0-express`) let `express.json()` parse errors fall through to Express's default error handler when `NODE_ENV` is unset, returning `400 text/html` with a `SyntaxError` stack trace and absolute local module paths instead of a JSON-RPC `-32700` error.
+
+## Cat H5: Error Surface, Stack Traces, and Default Response Headers
+
+| Check | `py-1.30.0` | `py-2.4.1` | `ts-1.32.3-raw` | `ts-1.32.3-express` | `ts-2.6.0-node` | `ts-2.6.0-express` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| Unhandled tool exception leaks synthetic path | Yes | No (redacted) | Yes | Yes | Yes | Yes |
+| Unhandled tool exception leaks stack trace / class | No / `[]` | No / `[]` | No / `[]` | No / `[]` | No / `[]` | No / `[]` |
+| Malformed JSON leaks stack trace / abs path / class | No / No / `[]` | No / No / `[]` | No / No / `[]` | Yes / Yes / `["SyntaxError"]` | No / No / `[]` | Yes / Yes / `["SyntaxError"]` |
+| Default `Server` header | `uvicorn` | `uvicorn` | Absent | Absent | Absent | Absent |
+| Default `X-Powered-By` header | Absent | Absent | Absent | `Express` | Absent | `Express` |
+| Default `Access-Control-*` headers | Absent | Absent | Absent | Absent | Absent | Absent |
+
+Key Cat H5 observations:
+
+- `py-2.4.1` is the only line that redacts unhandled tool exception text (`"Error executing tool fail_tool"`), keeping `/synthetic/http_audit_secret/config.yaml` off the wire; `py-1.30.0`, `ts-1.32.3`, and `ts-2.6.0` echo the exception message inside `isError: true` SSE tool results without stack traces.
+- None of the six default configurations emit permissive CORS headers (`Access-Control-Allow-Origin`, `Access-Control-Allow-Credentials`, `Access-Control-Expose-Headers` are all absent). `uvicorn` emits `Server: uvicorn` by default on Python, and `createMcpExpressApp()` leaves Express's default `X-Powered-By: Express` enabled on both TypeScript lines.
+
+## Cross-Language Streamable HTTP Interop Control
+
+All 6 official client-to-server Streamable HTTP round-trips (`initialize`, `tools/list`, `tools/call` on `echo`) passed (`ok: true`, `exit_code: 0`, `call_is_error: false`, `call_payload: {"echo": "http-interop-ok"}`):
+
+| Client -> Server | Negotiated Version | Tools Listed | Outcome |
+| :--- | :--- | :--- | :--- |
+| `py-2.4.1` (`Client(url, mode="auto")`) -> `ts-2.6.0-node` | `2025-11-25` | `echo`, `fail_tool` | Pass (`exit_code: 0`) |
+| `py-2.4.1` (`Client(url, mode="auto")`) -> `ts-2.6.0-express` | `2025-11-25` | `echo`, `fail_tool` | Pass (`exit_code: 0`) |
+| `ts-2.6.0` (`StreamableHTTPClientTransport`) -> `py-2.4.1` | `2025-11-25` | `echo`, `fail_tool` | Pass (`exit_code: 0`) |
+| `py-1.30.0` (`streamable_http_client`) -> `ts-1.32.3-raw` | `2025-11-25` | `echo`, `fail_tool` | Pass (`exit_code: 0`) |
+| `py-1.30.0` (`streamable_http_client`) -> `ts-1.32.3-express` | `2025-11-25` | `echo`, `fail_tool` | Pass (`exit_code: 0`) |
+| `ts-1.32.3` (`StreamableHTTPClientTransport`) -> `py-1.30.0` | `2025-11-25` | `echo`, `fail_tool` | Pass (`exit_code: 0`) |
+
+## Disclosure Triage
+
+Private security disclosure holds: 0. Every finding in this report is either already fixed in the corresponding v2 release, documented opt-in framework posture, or a low-severity public hardening / conformance item suitable for public upstream issues rather than embargoed private disclosure.
+
+Public upstream issue or backport candidates:
+
+1. `modelcontextprotocol/typescript-sdk` (`v1.x` and `v2.x` `@modelcontextprotocol/express`): `createMcpExpressApp()` mounts `express.json({ inflate: false })` without a JSON syntax-error handler middleware and leaves `X-Powered-By: Express` enabled, causing malformed JSON requests under default `NODE_ENV` to leak `SyntaxError` HTML stack traces and local filesystem paths instead of returning a JSON-RPC `-32700` error.
+2. `modelcontextprotocol/typescript-sdk` (`v1.x`): `createMcpExpressApp()` validates `Host` only and omits `Origin` validation (already fixed in `@modelcontextprotocol/express@2.0.3` via `localhostOriginValidation()`); backport candidate for `v1.x`.
+3. `modelcontextprotocol/python-sdk` (`v1.x`): `TransportSecurityMiddleware` wildcard `:*` checks use `startswith(base + ":")` and accept non-numeric suffixes such as `Host: 127.0.0.1:evil.example` (already fixed in `mcp==2.4.1` via numeric port validation); low-severity parser-strictness backport candidate.
+4. `modelcontextprotocol/typescript-sdk` (`v1.x` and `v2.x`): `WebStandardStreamableHTTPServerTransport` still accepts JSON-RPC batch arrays `[{...}]` despite batching removal in MCP `2025-06-18`+.
+5. Non-duplicate exclusions: bare `StreamableHTTPServerTransport` / `NodeStreamableHTTPServerTransport` omitting Host/Origin checks is documented opt-in architecture, and unhandled tool exception text echoing in TypeScript is already publicly tracked (`typescript-sdk#1429`).
