@@ -17,6 +17,7 @@ SEALED_TOKEN_RE = re.compile(r"\bv1\.[A-Za-z0-9_-]{20,}\b")
 LOOPBACK_PORT_RE = re.compile(r"(127\.0\.0\.1|localhost):\d{2,5}")
 ABS_UNIX_PATH_RE = re.compile(r"/(?:Users|home|private|var|tmp|opt|etc)/[^\s\"'<>|]+")
 ERROR_CLASS_RE = re.compile(r"\b([A-Z][A-Za-z0-9_]*(?:Error|Exception|Warning))\b")
+EXC_REPR_RE = re.compile(r"\b([A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+)\((?=\\*[\"'])")
 STACK_TRACE_RE = re.compile(r"(Traceback \(most recent call last\):|\n\s+at\s+\S+\s+\([^)]+:\d+:\d+\)|File \"[^\"]+\", line \d+)")
 SCHEMA_KEYWORDS = ("anyOf", "oneOf", "allOf", "format", "patternProperties", "additionalProperties", "$defs", "$ref")
 
@@ -105,7 +106,7 @@ def analyze_error_text(text: str, *, tmpdir: pathlib.Path | str | None = None) -
     return {
         "leaks_abs_path": bool(has_tmp or ABS_UNIX_PATH_RE.search(text)),
         "leaks_stack_trace": bool(STACK_TRACE_RE.search(text)),
-        "exception_classes": sorted(set(ERROR_CLASS_RE.findall(text))),
+        "exception_classes": sorted(set(ERROR_CLASS_RE.findall(text)) | set(EXC_REPR_RE.findall(text))),
     }
 
 

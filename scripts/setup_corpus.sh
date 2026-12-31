@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 PINNED_SHA="aeb33c4a7f9761f1428760579209344cbb7cb997"
 SERVERS_DIR="${ROOT_DIR}/vendor/servers"
 VENVS_DIR="${ROOT_DIR}/.venvs"

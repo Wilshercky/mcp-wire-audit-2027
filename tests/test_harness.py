@@ -57,6 +57,10 @@ def test_schema_keywords_nullability_and_error_analysis(tmp_path: pathlib.Path) 
     assert is_schema_nullable(None) is False
     err = analyze_error_text(f"ValueError at {tmp_path}/missing.txt\nTraceback (most recent call last):", tmpdir=tmp_path)
     assert err == {"leaks_abs_path": True, "leaks_stack_trace": True, "exception_classes": ["ValueError"]}
+    raw_repr = 'Failed to fetch: UnsupportedProtocol("Request URL is missing an \'http://\' or \'https://\' protocol.")'
+    assert analyze_error_text(raw_repr)["exception_classes"] == ["UnsupportedProtocol"]
+    assert analyze_error_text(json.dumps({"text": raw_repr}))["exception_classes"] == ["UnsupportedProtocol"]
+    assert analyze_error_text('Invalid timezone: echo("hello") (UTC)')["exception_classes"] == []
 
 
 def test_committed_results_schema_and_clean_room() -> None:
@@ -74,6 +78,8 @@ def test_committed_results_schema_and_clean_room() -> None:
     assert cat3_srv["everything"]["extra_key_strict_tool"]["result"] == "tool_error"
     assert cat4_srv["filesystem"]["error_echo"]["leaks_configured_root_path"] is True
     assert cat4_srv["git"]["error_echo"]["leaks_configured_root_path"] is True
+    assert cat4_srv["fetch"]["error_echo"]["exception_classes"] == ["UnsupportedProtocol"]
+    assert all(cat4_srv[s]["error_echo"]["exception_classes"] == [] for s in servers - {"fetch"})
     home_str = str(pathlib.Path.home())
     for path in (env_path, matrix_path):
         raw = path.read_text(encoding="utf-8")
