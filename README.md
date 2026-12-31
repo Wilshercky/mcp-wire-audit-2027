@@ -34,5 +34,9 @@ python3 run_audit.py
 cmp -s results/matrix.json /tmp/matrix_run1.json && echo "byte-identical"
 ```
 
+## Upstream outcomes
+
+The `mcp-server-fetch` non-HTTP URL validation finding from this audit was reported in [modelcontextprotocol/servers#6052](https://github.com/modelcontextprotocol/servers/issues/6052) and fixed in merged PR [modelcontextprotocol/servers#6054](https://github.com/modelcontextprotocol/servers/pull/6054) (`efa236e` on `v2/main`). The pinned corpus commit `aeb33c4a` precedes that fix.
+
 ---
 *Independent empirical audit conducted by the author of tiergate.*
