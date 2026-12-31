@@ -1,0 +1,14 @@
+{
+  "harness_python": "3.14.5",
+  "host_arch": "arm64",
+  "host_os": "Darwin",
+  "node_version": "v24.16.0",
+  "paths": {"py_servers_venv": "<REPO>/.venvs/py-servers", "repo_root": "<REPO>", "sdk_1_30_0_venv": "<REPO>/.venvs/mcp-1.30.0", "sdk_2_4_1_venv": "<REPO>/.venvs/mcp-2.4.1", "servers_dir": "<REPO>/vendor/servers"},
+  "py_server_versions": {"mcp": "2.4.1", "mcp-server-fetch": "2026.12.25", "mcp-server-git": "2026.12.25", "mcp-server-time": "2026.12.25", "pydantic": "2.14.4"},
+  "sdk_venvs": {"mcp_1_30_0": "1.30.0", "mcp_2_4_1": "2.4.1"},
+  "servers_pinned_sha": "aeb33c4a7f9761f1428760579209344cbb7cb997",
+  "servers_repo": "modelcontextprotocol/servers",
+  "ts_server_versions": {"everything": "2.5.1", "filesystem": "2.6.0", "memory": "2.2.4", "sequentialthinking": "2.2.2"},
+  "uv_version": "uv 0.11.21",
+  "venv_python": "3.13.18"
+}

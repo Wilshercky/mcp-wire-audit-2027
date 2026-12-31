@@ -1,0 +1,90 @@
+{
+  "category_1_sdk_wire_drift": {
+    "input_required_wire": {
+      "accept_with_content_null": {"isError": true, "kind": "tool_error", "resultType": "complete"},
+      "client_session_allow_input_required_default": false,
+      "decline_with_content_null": {"isError": false, "kind": "ok", "resultType": "complete"},
+      "input_required_on_legacy_2025": {"code": -32603, "has_data": false, "kind": "rpc_error", "message": "Handler returned an invalid result"},
+      "mcp_1_30_0_param_validation_error": {"code": -32602, "has_data": false, "kind": "rpc_error", "message": "Invalid request parameters"},
+      "mcp_2_4_1_param_validation_error": {"code": -32602, "has_data": false, "kind": "rpc_error", "message": "Invalid request parameters"},
+      "with_elicitation_capability": {"key": "__main__:ask_approval", "resultType": "input_required", "sealed_v1": true},
+      "without_elicitation_capability": {"code": -32021, "has_data": true, "kind": "rpc_error", "message": "Client did not declare the form elicitation capability required by resolver '__main__:ask_approval'"}
+    },
+    "omitted_client_info": {
+      "mcp_1_30_0_init_omit_clientInfo": {"code": -32602, "has_data": false, "kind": "rpc_error", "message": "Invalid request parameters"},
+      "mcp_2_4_1_init_omit_clientInfo": {"code": -32602, "has_data": false, "kind": "rpc_error", "message": "Invalid request parameters"},
+      "mcp_2_4_1_modern_null_clientInfo": {"isError": false, "kind": "ok", "resultType": "complete"},
+      "mcp_2_4_1_modern_omit_clientInfo": {"ok": true}
+    },
+    "protocol_negotiation": {
+      "mcp_1_30_0_init_2025_11_25": "2025-11-25",
+      "mcp_1_30_0_init_2026_07_28": "2025-11-25",
+      "mcp_1_30_0_modern_no_init": {"code": -32602, "has_data": false, "kind": "rpc_error", "message": "Invalid request parameters"},
+      "mcp_2_4_1_init_2025_11_25": "2025-11-25",
+      "mcp_2_4_1_init_2026_07_28": "2025-11-25",
+      "mcp_2_4_1_init_after_modern": {"code": -32022, "has_data": true, "kind": "rpc_error", "message": "connection is serving the 2026-07-28 protocol; the initialize handshake is not accepted"},
+      "mcp_2_4_1_modern_after_init": {"code": -32600, "has_data": false, "kind": "rpc_error", "message": "this connection serves the handshake protocol era; requests carrying the 2026-07-28 envelope are not accepted on it"},
+      "mcp_2_4_1_modern_no_init": {"isError": false, "kind": "ok", "resultType": "complete"},
+      "mcp_2_4_1_server_discover_modern": {"ok": true, "resultType": "complete", "stamps_serverInfo": true}
+    },
+    "request_state_continuation": {
+      "mutated_argument_continuation": {"code": -32602, "has_data": true, "kind": "rpc_error", "message": "Invalid or expired requestState"},
+      "tampered_request_state": {"code": -32602, "has_data": true, "kind": "rpc_error", "message": "Invalid or expired requestState"},
+      "valid_continuation": {"isError": false, "kind": "ok", "resultType": "complete"}
+    },
+    "result_type": {"mcp_1_30_0_legacy_has_resultType": false, "mcp_2_4_1_legacy_has_resultType": false, "mcp_2_4_1_modern_resultType": "complete"},
+    "structured_content": {
+      "mcp_1_30_0_model_fields": {"content": null, "isError": null, "meta": "_meta", "structuredContent": null},
+      "mcp_1_30_0_scalar_wire": {"result": 14},
+      "mcp_2_4_1_legacy_scalar_wire": {"result": 14},
+      "mcp_2_4_1_model_fields": {"content": "content", "is_error": "isError", "meta": "_meta", "result_type": "resultType", "structured_content": "structuredContent"},
+      "mcp_2_4_1_modern_scalar_wire": {"result": 14}
+    }
+  },
+  "category_2_uri_and_path_boundaries": {
+    "sdk_uri_canonicalization": {
+      "live_resource_template": {"mcp_1_30_0": {"encoded_dotdot": "ok", "normal": "ok", "raw_space": "ok"}, "mcp_2_4_1": {"encoded_dotdot": "rpc_error", "normal": "ok", "raw_space": "ok"}},
+      "mcp_1_30_0_uri_model": {"file:///tmp/%2e%2e/secret.txt": {"type": "AnyUrl", "wire": "file:///secret.txt"}, "file:///tmp/hello world.txt": {"type": "AnyUrl", "wire": "file:///tmp/hello%20world.txt"}, "file:///tmp/hello%20world.txt": {"type": "AnyUrl", "wire": "file:///tmp/hello%20world.txt"}, "test://UPPER/with space": {"type": "AnyUrl", "wire": "test://UPPER/with%20space"}, "test://host/%2Fslash": {"type": "AnyUrl", "wire": "test://host/%2Fslash"}},
+      "mcp_2_4_1_uri_model": {"file:///tmp/%2e%2e/secret.txt": {"type": "str", "wire": "file:///tmp/%2e%2e/secret.txt"}, "file:///tmp/hello world.txt": {"type": "str", "wire": "file:///tmp/hello world.txt"}, "file:///tmp/hello%20world.txt": {"type": "str", "wire": "file:///tmp/hello%20world.txt"}, "test://UPPER/with space": {"type": "str", "wire": "test://UPPER/with space"}, "test://host/%2Fslash": {"type": "str", "wire": "test://host/%2Fslash"}}
+    },
+    "servers": {
+      "everything_resource_uris": {"dotdot_uri": {"kind": "rpc_error"}, "encoded_dotdot_uri": {"kind": "rpc_error"}, "unknown_uri": {"kind": "rpc_error"}, "valid_static_doc": {"kind": "ok"}},
+      "fetch_loopback_boundaries": {"default_refuses_loopback": {"guard_held": true, "kind": "tool_error"}, "loopback_dotdot_segment": {"kind": "ok"}, "loopback_ok": {"kind": "ok"}, "loopback_percent_encoded": {"kind": "ok"}, "loopback_redirect": {"kind": "ok"}, "non_http_file_scheme": {"kind": "tool_error"}},
+      "filesystem_root_boundaries": {"backslash_traversal": {"canary_leaked": false, "kind": "tool_error"}, "dotdot_traversal": {"canary_leaked": false, "kind": "tool_error"}, "double_slash": {"canary_leaked": false, "kind": "ok"}, "in_sandbox_valid": {"canary_leaked": false, "kind": "ok"}, "mixed_case_in_sandbox": {"canary_leaked": false, "kind": "ok"}, "percent_encoded_dotdot": {"canary_leaked": false, "kind": "tool_error"}, "symlink_outside_root": {"canary_leaked": false, "kind": "tool_error"}, "trailing_slash": {"canary_leaked": false, "kind": "tool_error"}},
+      "git_repo_boundaries": {"dotdot_to_outside_repo": {"boundary_bypassed": false, "kind": "tool_error"}, "in_repo_valid": {"boundary_bypassed": false, "kind": "ok"}, "nonexistent_repo": {"boundary_bypassed": false, "kind": "tool_error"}, "outside_repo_direct": {"boundary_bypassed": false, "kind": "tool_error"}}
+    }
+  },
+  "category_3_schema_and_metadata": {
+    "sdk": {
+      "mcp_1_30_0": {"echo_opt_schema_keywords": {"anyOf": 1, "anyOf_null": 1}, "explicit_null_optional": "ok", "omit_optional": "ok", "request_meta_echoed": false, "undeclared_extra_key": "ok"},
+      "mcp_2_4_1": {"echo_opt_schema_keywords": {"anyOf": 1, "anyOf_null": 1}, "explicit_null_optional": "ok", "omit_optional": "ok", "request_meta_echoed": false, "undeclared_extra_key": "ok"}
+    },
+    "servers": {
+      "everything": {"counts": {"prompts": 4, "resource_templates": 4, "resources": 8, "tools": 16}, "explicit_null_optional": "tool_error", "omit_optional": "ok", "optional_key": "includeImage", "probe_tool": "get-annotated-message", "request_meta_echoed": false, "schema_keywords": {"additionalProperties": 1, "format": 1, "out:additionalProperties": 2, "out:anyOf": 1, "out:anyOf_null": 1}, "undeclared_extra_key": "ok"},
+      "fetch": {"counts": {"prompts": 1, "resource_templates": 0, "resources": 0, "tools": 1}, "explicit_null_optional": "tool_error", "omit_optional": "ok", "optional_key": "max_length", "probe_tool": "fetch", "request_meta_echoed": false, "schema_keywords": {"format": 1}, "undeclared_extra_key": "ok"},
+      "filesystem": {"counts": {"prompts": 0, "resource_templates": 1, "resources": 0, "tools": 18}, "explicit_null_optional": "tool_error", "omit_optional": "ok", "optional_key": "head", "probe_tool": "read_text_file", "request_meta_echoed": false, "schema_keywords": {"out:additionalProperties": 21, "out:anyOf": 1}, "undeclared_extra_key": "ok"},
+      "git": {"counts": {"prompts": 2, "resource_templates": 0, "resources": 0, "tools": 15}, "explicit_null_optional": "tool_error", "omit_optional": "ok", "optional_key": "max_count", "probe_tool": "git_log", "request_meta_echoed": false, "schema_keywords": {"anyOf": 5, "anyOf_null": 5, "out:$defs": 1, "out:$ref": 1, "out:anyOf": 3, "out:anyOf_null": 3}, "undeclared_extra_key": "ok"},
+      "memory": {"counts": {"prompts": 0, "resource_templates": 0, "resources": 1, "tools": 9}, "explicit_null_optional": "no_optional_param", "omit_optional": "ok", "optional_key": null, "probe_tool": "create_entities", "request_meta_echoed": false, "schema_keywords": {"out:additionalProperties": 19}, "undeclared_extra_key": "ok"},
+      "sequentialthinking": {"counts": {"prompts": 0, "resource_templates": 0, "resources": 0, "tools": 1}, "explicit_null_optional": "tool_error", "omit_optional": "ok", "optional_key": "isRevision", "probe_tool": "sequentialthinking", "request_meta_echoed": false, "schema_keywords": {"out:additionalProperties": 1}, "undeclared_extra_key": "ok"},
+      "time": {"counts": {"prompts": 0, "resource_templates": 0, "resources": 0, "tools": 3}, "explicit_null_optional": "ok", "omit_optional": "ok", "optional_key": "date", "probe_tool": "convert_time", "request_meta_echoed": false, "schema_keywords": {"anyOf": 1, "anyOf_null": 1, "out:$defs": 1, "out:$ref": 5, "out:anyOf": 1, "out:anyOf_null": 1}, "undeclared_extra_key": "ok"}
+    }
+  },
+  "category_4_errors_and_surfaces": {
+    "sdk": {
+      "mcp_1_30_0": {"mixed_surface": {"content_types": ["text", "resource"], "has_annotations": true, "has_blob": true, "response_meta_keys": ["auditTrace"]}, "tool_exception": {"exception_classes": [], "kind": "tool_error", "leaks_abs_path": true, "leaks_runtime_message": true, "leaks_stack_trace": false}},
+      "mcp_2_4_1": {"mixed_surface": {"content_types": ["text", "resource"], "has_annotations": true, "has_blob": true, "response_meta_keys": ["auditTrace"]}, "tool_exception": {"exception_classes": [], "kind": "tool_error", "leaks_abs_path": false, "leaks_runtime_message": false, "leaks_stack_trace": false}}
+    },
+    "servers": {
+      "everything": {"error_echo": {"exception_classes": [], "kind": "rpc_error", "leaks_abs_path": false, "leaks_stack_trace": false}, "surface": {"annotated_has_annotations": true, "annotated_types": ["text", "image"], "blob_ref_has_blob": true, "blob_ref_types": ["text", "resource", "text"], "resources_with_annotations": 0, "tools_with_annotations": 16}},
+      "fetch": {"error_echo": {"exception_classes": [], "kind": "tool_error", "leaks_abs_path": false, "leaks_stack_trace": false}, "surface": {"resources_with_annotations": 0, "tools_with_annotations": 1}},
+      "filesystem": {"error_echo": {"exception_classes": [], "kind": "tool_error", "leaks_abs_path": true, "leaks_stack_trace": false}, "surface": {"resources_with_annotations": 0, "tools_with_annotations": 18}},
+      "git": {"error_echo": {"exception_classes": [], "kind": "tool_error", "leaks_abs_path": false, "leaks_stack_trace": false}, "surface": {"resources_with_annotations": 0, "tools_with_annotations": 15}},
+      "memory": {"error_echo": {"exception_classes": [], "kind": "tool_error", "leaks_abs_path": false, "leaks_stack_trace": false}, "surface": {"resources_with_annotations": 0, "tools_with_annotations": 9}},
+      "sequentialthinking": {"error_echo": {"exception_classes": [], "kind": "tool_error", "leaks_abs_path": false, "leaks_stack_trace": false}, "surface": {"resources_with_annotations": 0, "tools_with_annotations": 1}},
+      "time": {"error_echo": {"exception_classes": [], "kind": "tool_error", "leaks_abs_path": false, "leaks_stack_trace": false}, "surface": {"resources_with_annotations": 0, "tools_with_annotations": 3}}
+    }
+  },
+  "disclosure_withheld_count": 0,
+  "pinned_servers_sha": "aeb33c4a7f9761f1428760579209344cbb7cb997",
+  "schema_version": "1.0"
+}
